@@ -1,0 +1,20 @@
+{
+  "name": "饮料含糖量计算器",
+  "short_name": "含糖计算",
+  "description": "输入饮料容量与营养成分表数值，按整瓶实时估算糖摄入量，并与每日建议上限 25g 对比。",
+  "lang": "zh-CN",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f7f5ee",
+  "theme_color": "#2f6f4e",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

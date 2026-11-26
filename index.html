@@ -1,0 +1,1842 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>饮料含糖量计算器</title>
+<meta name="description" content="输入饮料容量与营养成分表数值，按整瓶实时估算糖摄入量，并与每日建议上限 25g 对比。">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#2f6f4e">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="含糖计算">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+  /* ============ 设计令牌 ============ */
+  :root {
+    --paper: #f5f3ea;
+    --card: #fffdf6;
+    --ink: #1f2a22;
+    --ink-2: #47534a;
+    --muted: #79827a;
+    --line: #dcd7c6;
+    --line-soft: #e9e4d4;
+    --green: #2f6f4e;
+    --green-ink: #245a3f;
+    --green-wash: #e8f0e7;
+    --teal: #16786f;
+    --amber: #a3730f;
+    --orange: #b05918;
+    --red: #ac2f2a;
+    --red-wash: #fbece9;
+    --red-line: #e6bdb6;
+
+    --r-lg: 20px;
+    --r-md: 14px;
+    --r-sm: 10px;
+
+    --ease-quart: cubic-bezier(0.25, 1, 0.5, 1);
+    --ease-expo: cubic-bezier(0.16, 1, 0.3, 1);
+
+    --pad: 18px;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+
+  /* hidden 属性优先于组件的 display 声明 */
+  [hidden] { display: none !important; }
+
+  html { -webkit-text-size-adjust: 100%; }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    padding: calc(18px + env(safe-area-inset-top)) calc(15px + env(safe-area-inset-right))
+             calc(44px + env(safe-area-inset-bottom)) calc(15px + env(safe-area-inset-left));
+    font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    font-size: 16px;
+    line-height: 1.55;
+    color: var(--ink);
+    background:
+      radial-gradient(125% 48% at 50% -6%, #e6efe0 0%, rgba(230, 239, 224, 0) 64%),
+      linear-gradient(180deg, #f7f5ee 0%, #f1efe4 100%);
+    background-attachment: fixed;
+    -webkit-font-smoothing: antialiased;
+    font-kerning: normal;
+  }
+
+  .wrap {
+    max-width: 720px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  /* ============ 页头 ============ */
+  .masthead { padding: 6px 2px 10px; }
+
+  .kicker {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--green);
+  }
+  .kicker::before {
+    content: "";
+    width: 18px;
+    height: 2px;
+    border-radius: 2px;
+    background: currentColor;
+  }
+
+  h1 {
+    margin: 9px 0 0;
+    font-size: clamp(27px, 7.4vw, 34px);
+    line-height: 1.14;
+    font-weight: 800;
+    letter-spacing: -0.025em;
+  }
+
+  .lede {
+    margin: 9px 0 0;
+    max-width: 34ch;
+    font-size: 13.5px;
+    line-height: 1.65;
+    color: var(--ink-2);
+  }
+
+  /* ============ 卡片 ============ */
+  .card {
+    position: relative;
+    background: var(--card);
+    border: 1px solid var(--line-soft);
+    border-radius: var(--r-lg);
+    padding: var(--pad) var(--pad) calc(var(--pad) + 2px);
+    box-shadow: 0 10px 26px -22px rgba(31, 42, 34, 0.65), 0 1px 0 #ffffff inset;
+  }
+
+  .card-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 15px;
+  }
+
+  .card-title {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: 0.005em;
+  }
+
+  .card-note {
+    font-size: 11.5px;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+
+  /* ============ 表单 ============ */
+  .field { display: block; }
+  .field + .field { margin-top: 15px; }
+
+  .fields { display: grid; gap: 15px; margin-top: 15px; }
+  .fields > .field + .field { margin-top: 0; }
+  .field-label, .field > label {
+    display: block;
+    margin-bottom: 7px;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--ink-2);
+  }
+
+  .seg {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px;
+    padding: 4px;
+    background: #efece0;
+    border: 1px solid var(--line-soft);
+    border-radius: var(--r-md);
+  }
+
+  .seg-btn {
+    appearance: none;
+    -webkit-appearance: none;
+    min-height: 48px;
+    padding: 11px 6px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: transparent;
+    font: inherit;
+    font-size: 14.5px;
+    font-weight: 600;
+    color: var(--ink-2);
+    cursor: pointer;
+    transition: background 0.18s var(--ease-quart), color 0.18s var(--ease-quart), box-shadow 0.18s var(--ease-quart);
+  }
+  .seg-btn[aria-pressed="true"] {
+    background: var(--card);
+    color: var(--green-ink);
+    box-shadow: 0 1px 2px rgba(31, 42, 34, 0.13), 0 0 0 1px var(--line-soft);
+  }
+  .seg-btn:active { transform: translateY(1px); }
+  .seg-btn:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+
+  .input-wrap {
+    display: flex;
+    align-items: center;
+    background: #fffefa;
+    border: 1px solid var(--line);
+    border-radius: var(--r-md);
+    padding: 0 14px;
+    transition: border-color 0.18s var(--ease-quart), box-shadow 0.18s var(--ease-quart);
+  }
+  .input-wrap:focus-within {
+    border-color: var(--green);
+    box-shadow: 0 0 0 3px #dcebdd;
+  }
+
+  input[type="number"] {
+    flex: 1 1 auto;
+    width: 100%;
+    min-width: 0;
+    padding: 14px 0;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    font-size: 17px;
+    font-weight: 600;
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+    -moz-appearance: textfield;
+  }
+  input[type="number"]:focus { outline: none; }
+  input[type="number"]::-webkit-outer-spin-button,
+  input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+  input::placeholder { color: #9c9d92; font-weight: 500; }
+
+  .hint {
+    margin: 8px 0 0;
+    padding: 9px 12px;
+    border-radius: var(--r-sm);
+    background: #f6f2e2;
+    font-size: 12.5px;
+    line-height: 1.6;
+    color: #6d5722;
+  }
+  .hint-soft {
+    margin: 8px 0 0;
+    font-size: 12.5px;
+    line-height: 1.6;
+    color: var(--muted);
+  }
+
+  /* 计算按钮：紧贴输入框正下方，整行主按钮 */
+  .calc-msg {
+    margin: 14px 0 0;
+    font-size: 12.5px;
+    line-height: 1.55;
+    color: var(--muted);
+    min-height: 19px;
+  }
+  .calc-msg.is-error {
+    color: var(--red);
+    font-weight: 600;
+  }
+  .calc-btn {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 50px;
+    margin-top: 9px;
+    padding: 0 20px;
+    border: 0;
+    border-radius: var(--r-md);
+    background: var(--green);
+    color: #fff;
+    font-size: 16px;
+    font-weight: 700;
+    font-family: inherit;
+    letter-spacing: 0.03em;
+    cursor: pointer;
+    box-shadow: 0 1px 0 rgba(20, 50, 35, 0.18), 0 8px 18px -10px rgba(35, 80, 58, 0.6);
+    transition: transform 0.12s ease, box-shadow 0.18s ease, background 0.18s ease;
+  }
+  .calc-btn:hover { background: #295f43; }
+  .calc-btn:active { transform: translateY(1px); }
+  .calc-btn:focus-visible {
+    outline: 2px solid var(--green);
+    outline-offset: 3px;
+  }
+  .calc-btn svg { flex: 0 0 auto; }
+
+  /* 高级选项 */
+  .adv { margin-top: 18px; border-top: 1px solid var(--line-soft); padding-top: 13px; }
+  .adv > summary {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 40px;
+    list-style: none;
+    cursor: pointer;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--ink-2);
+  }
+  .adv > summary::-webkit-details-marker { display: none; }
+  .adv > summary span {
+    margin-left: auto;
+    font-weight: 500;
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+  .adv > summary svg {
+    flex: 0 0 auto;
+    transition: transform 0.22s var(--ease-quart);
+    color: var(--muted);
+  }
+  .adv[open] > summary svg { transform: rotate(180deg); }
+  .adv > summary:focus-visible { outline: 2px solid var(--green); outline-offset: 3px; border-radius: 6px; }
+  .adv-body { padding-top: 4px; }
+
+  /* ============ 今日累计 ============ */
+  .today {
+    background:
+      linear-gradient(160deg, #eaf1e6 0%, #fffdf6 46%, #fffdf6 100%);
+    border-color: #dfe7d9;
+  }
+  .today-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .today-label {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--green);
+  }
+  .today-value {
+    display: flex;
+    align-items: baseline;
+    gap: 5px;
+    margin-top: 4px;
+  }
+  .today-value b {
+    font-size: 34px;
+    line-height: 1;
+    font-weight: 800;
+    letter-spacing: -0.035em;
+    font-variant-numeric: tabular-nums;
+  }
+  .today-value small {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--ink-2);
+  }
+  .today-limit {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--muted);
+  }
+  .today-delta {
+    flex: 0 0 auto;
+    padding: 5px 10px;
+    border-radius: 999px;
+    background: #e4eede;
+    color: var(--green-ink);
+    font-size: 12px;
+    font-weight: 700;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .today-preview {
+    margin: 12px 0 0;
+    font-size: 12.5px;
+    line-height: 1.55;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .today-preview b { color: var(--ink); font-weight: 700; }
+  .today-empty { margin: 9px 0 0; font-size: 12.5px; color: var(--muted); }
+
+  .today.is-over {
+    background: linear-gradient(160deg, #fbeae7 0%, #fffdf6 52%);
+    border-color: var(--red-line);
+  }
+  .today.is-over .today-label { color: var(--red); }
+  .today.is-over .today-value b { color: var(--red); }
+  .today.is-over .today-delta { background: var(--red-wash); color: var(--red); }
+  .today.is-over .today-warn { display: block; }
+
+  .today-warn {
+    display: none;
+    margin: 10px 0 0;
+    font-size: 12.5px;
+    font-weight: 700;
+    line-height: 1.5;
+    color: var(--red);
+  }
+
+  /* ============ 统计卡（今日累计 + 7 天合并） ============ */
+  /* 今日累计不再自带卡片外观，退化成统计卡里的一块 */
+  .stats .today {
+    background: none;
+    border: 0;
+    padding: 0;
+  }
+  .stats .today.is-over {
+    margin: 0 -2px;
+    padding: 12px;
+    border-radius: var(--r-md);
+    background: var(--red-wash);
+    border: 1px solid var(--red-line);
+  }  .stats-split {
+    height: 1px;
+    margin: 18px 0 16px;
+    background: var(--line-soft);
+  }
+  .stats-sub {
+    margin: 0 0 12px;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+  }
+
+  /* ============ 动作区（保存按钮独立于历史卡） ============ */
+  .action { margin-top: 12px; }
+  .action .save-btn { margin-top: 0; }
+  .action .flash { margin-bottom: 0; }
+
+  /* 进度条 */
+  .bar {
+    height: 8px;
+    margin-top: 12px;
+    border-radius: 999px;
+    background: #e7e3d4;
+    overflow: hidden;
+  }
+  .bar > i {
+    display: block;
+    height: 100%;
+    width: 0;
+    border-radius: 999px;
+    background: var(--green);
+    transition: width 0.42s var(--ease-expo), background 0.2s linear;
+  }
+  .bar > i.is-near { background: var(--amber); }
+  .bar > i.is-over { background: var(--red); }
+
+  /* ============ 结果卡 ============ */
+  .result { padding-top: 16px; }
+  .result.is-over {
+    border-color: var(--red-line);
+    background: linear-gradient(180deg, #fdf1ef 0%, #fffdf6 34%);
+    box-shadow: 0 12px 28px -24px rgba(172, 47, 42, 0.9), 0 1px 0 #ffffff inset;
+  }
+
+  .src-token {
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: #f0ecdc;
+    color: #7d6a2c;
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .result.is-over .src-token { background: #f7e6e2; color: #93413a; }
+
+  .total-row {
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .big {
+    font-size: clamp(54px, 17vw, 72px);
+    line-height: 0.92;
+    font-weight: 800;
+    letter-spacing: -0.045em;
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum" 1;
+    color: var(--ink);
+    transition: color 0.2s linear;
+  }
+  .result.is-over .big { color: var(--red); }
+  .result.is-idle .big { color: #b9baae; }
+  .big-unit {
+    padding-bottom: 7px;
+    font-size: 17px;
+    font-weight: 700;
+    color: var(--ink-2);
+  }
+
+  .badge {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 6px;
+    align-self: flex-start;
+    margin: 4px 0 0 auto;
+    padding: 6px 12px;
+    border-radius: 999px;
+    border: 1px solid #cfe3d0;
+    background: #e6f1e6;
+    color: #2c6b3f;
+    font-size: 12.5px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .badge b { font-size: 15px; letter-spacing: 0.01em; }
+  .badge-k { font-size: 10.5px; font-weight: 600; opacity: 0.7; }
+  .badge[hidden] { display: none; }
+  .badge[data-grade="A"] { background: #e6f1e6; border-color: #cfe3d0; color: #2c6b3f; }
+  .badge[data-grade="B"] { background: #e1f0ee; border-color: #c7e2de; color: #146b62; }
+  .badge[data-grade="C"] { background: #f8efd6; border-color: #eadcb2; color: #87610f; }
+  .badge[data-grade="D"] { background: #fae8d7; border-color: #eccfb2; color: #9d5217; }
+  .badge[data-grade="E"] { background: #f9e4e0; border-color: #e8bcb5; color: #a52d28; }
+
+  .status {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 12px 0 0;
+    font-size: 13.5px;
+    font-weight: 600;
+    line-height: 1.5;
+    color: var(--ink-2);
+  }
+  .status .dot {
+    flex: 0 0 auto;
+    width: 8px;
+    height: 8px;
+    margin-top: 7px;
+    border-radius: 50%;
+    background: var(--green);
+  }
+  .status.is-near { color: #7e5a0d; }
+  .status.is-near .dot { background: var(--amber); }
+  .status.is-over { color: var(--red); }
+  .status.is-over .dot { background: var(--red); }
+
+  .metrics {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1px;
+    margin-top: 16px;
+    background: var(--line-soft);
+    border: 1px solid var(--line-soft);
+    border-radius: var(--r-md);
+    overflow: hidden;
+  }
+  /* 空状态不铺占位符：隐藏指标格子，只留一句说明 */
+  .result.is-idle .metrics,
+  .result.is-idle .status,
+  .result.is-idle .tip { display: none; }
+
+  .idle-note {
+    margin: 14px 0 0;
+    font-size: 13px;
+    line-height: 1.65;
+    color: var(--muted);
+  }
+  .result:not(.is-idle) .idle-note { display: none; }
+
+  /* 点「计算」后结果卡闪一下，明确告诉用户结果在这儿 */
+  @keyframes flashRing {
+    0%   { box-shadow: 0 0 0 0 rgba(47, 111, 78, 0.38); }
+    100% { box-shadow: 0 0 0 16px rgba(47, 111, 78, 0); }
+  }
+  .result.is-flash { animation: flashRing 0.75s ease-out 2; }
+  @media (prefers-reduced-motion: reduce) {
+    .result.is-flash { animation: none; }
+  }
+  .metric {
+    background: var(--card);
+    padding: 11px 13px 12px;
+    min-width: 0;
+  }
+  .result.is-over .metric { background: #fffaf4; }
+  .metric-k {
+    font-size: 11.5px;
+    line-height: 1.4;
+    color: var(--muted);
+  }
+  .metric-v {
+    display: flex;
+    align-items: baseline;
+    gap: 3px;
+    margin-top: 2px;
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink);
+  }
+  .metric-v small { font-size: 11.5px; font-weight: 600; color: var(--muted); }
+  .metric.is-wide { grid-column: 1 / -1; padding-bottom: 13px; }
+  .metric.is-wide .bar { margin-top: 0; }
+  .metric-v.is-over { color: var(--red); }
+
+  .bar-meta {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 7px;
+    font-size: 11px;
+    line-height: 1.4;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .bar-over { font-weight: 700; color: var(--red); }
+
+  /* ============ 提示区 ============ */
+  .tip {
+    border-radius: var(--r-lg);
+    border: 1px solid #dfe6d9;
+    background: #eef3e9;
+    padding: 14px 16px;
+    font-size: 13.5px;
+    line-height: 1.62;
+    color: #34503c;
+  }
+  .tip p { margin: 0; }
+  .tip p + p { margin-top: 6px; }
+  .tip .tip-extra { font-size: 12.5px; color: #646a55; }
+  .tip.is-near {
+    border-color: #e8d9b3;
+    background: #f8f2e1;
+    color: #71530f;
+  }
+  .tip.is-over {
+    border-color: var(--red-line);
+    background: var(--red-wash);
+    color: #8f2723;
+  }
+  .tip.is-over p:first-child { font-weight: 700; }
+  .tip.is-idle {
+    border-color: var(--line-soft);
+    background: #f4f2e8;
+    color: var(--muted);
+  }
+  /* 提示块现在住在结果卡内部：收窄成一条内嵌说明，不再自带整卡观感 */
+  .result .tip {
+    margin-top: 14px;
+    padding: 11px 13px;
+    border-radius: var(--r-sm);
+    font-size: 12.5px;
+    line-height: 1.6;
+  }
+  .result .tip p + p { margin-top: 5px; }
+
+  /* ============ 7 天小结 ============ */
+  .sum-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 1px;
+    background: var(--line-soft);
+    border: 1px solid var(--line-soft);
+    border-radius: var(--r-md);
+    overflow: hidden;
+  }
+  .sum-cell {
+    background: var(--card);
+    padding: 10px 8px 11px;
+    text-align: left;
+    min-width: 0;
+  }
+  .sum-k { font-size: 11px; color: var(--muted); white-space: nowrap; }
+  .sum-v {
+    margin-top: 2px;
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink);
+  }
+  .sum-v small { font-size: 10.5px; font-weight: 600; color: var(--muted); margin-left: 1px; }
+  .sum-v.is-over { color: var(--red); }
+
+  .days { margin-top: 14px; display: flex; flex-direction: column; gap: 7px; }
+  .day-row {
+    display: grid;
+    grid-template-columns: 42px 1fr auto;
+    align-items: center;
+    gap: 9px;
+    font-size: 11.5px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .day-track {
+    display: block;
+    height: 8px;
+    border-radius: 999px;
+    background: #eae6d7;
+    overflow: hidden;
+  }
+  .day-fill {
+    display: block;
+    height: 100%;
+    width: 0;
+    border-radius: 999px;
+    background: var(--green);
+    transition: width 0.45s var(--ease-expo);
+  }
+  .day-fill.is-over { background: var(--red); }
+  .day-val { min-width: 46px; text-align: right; color: var(--ink-2); }
+  .day-val.is-over { color: var(--red); font-weight: 700; }
+
+  /* ============ 历史记录 ============ */
+  .save-btn {
+    display: block;
+    width: 100%;
+    min-height: 52px;
+    margin-top: 2px;
+    border: 0;
+    border-radius: var(--r-md);
+    background: var(--green);
+    color: #f7fbf3;
+    font: inherit;
+    font-size: 15.5px;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    cursor: pointer;
+    box-shadow: 0 8px 18px -14px rgba(36, 90, 63, 0.95);
+    transition: background 0.18s var(--ease-quart), transform 0.12s var(--ease-quart);
+  }
+  .save-btn:active { transform: translateY(1px); background: var(--green-ink); }
+  .save-btn:focus-visible { outline: 2px solid var(--green-ink); outline-offset: 3px; }
+  /* 没有合法结果时置灰不可点 */
+  .save-btn:disabled {
+    background: #dcdccd;
+    color: #8d8d80;
+    cursor: not-allowed;
+    box-shadow: none;
+  }
+  .save-btn:disabled:active { transform: none; background: #dcdccd; }
+
+  .flash {
+    margin: 9px 0 0;
+    min-height: 18px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--green-ink);
+  }
+  .flash.is-warn { color: var(--amber); }
+
+  .rec-list {
+    margin: 14px 0 0;
+    padding: 0;
+    list-style: none;
+    border-top: 1px solid var(--line-soft);
+  }
+  .rec {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 4px 10px;
+    padding: 12px 0 13px;
+    border-bottom: 1px solid var(--line-soft);
+  }
+  .rec:last-child { border-bottom: 0; padding-bottom: 4px; }
+  .rec-head {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex-wrap: wrap;
+  }
+  .rec-time { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .tag {
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: var(--green-wash);
+    color: var(--green-ink);
+    font-size: 10.5px;
+    font-weight: 700;
+  }
+  .tag.is-carbs { background: #f2ecdc; color: #7c6420; }
+  .rec-main {
+    grid-column: 1 / 2;
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .rec-sugar {
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink);
+  }
+  .rec-sugar small { font-size: 11.5px; font-weight: 600; color: var(--muted); margin-left: 1px; }
+  .rec.is-over .rec-sugar { color: var(--red); }
+  .rec-meta {
+    font-size: 11.5px;
+    line-height: 1.5;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .rec-flag {
+    grid-column: 1 / 2;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--red);
+  }
+  .rec-flag.is-ok { color: var(--muted); font-weight: 500; }
+  .del-btn {
+    grid-column: 2 / 3;
+    grid-row: 1 / 3;
+    align-self: center;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 6px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: transparent;
+    -webkit-appearance: none;
+    appearance: none;
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--muted);
+    cursor: pointer;
+    transition: color 0.15s linear, background 0.15s linear;
+  }
+  .del-btn:hover { color: var(--red); background: var(--red-wash); }
+  .del-btn:focus-visible { outline: 2px solid var(--green); outline-offset: 1px; }
+
+  .empty {
+    margin: 4px 0 0;
+    padding: 22px 0 10px;
+    font-size: 13px;
+    line-height: 1.65;
+    color: var(--muted);
+    text-align: center;
+  }
+  .empty b { color: var(--ink-2); font-weight: 600; }
+
+  .history-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid var(--line-soft);
+  }
+  .retention { font-size: 11.5px; line-height: 1.5; color: var(--muted); }
+  .clear-btn {
+    flex: 0 0 auto;
+    min-height: 44px;
+    padding: 0 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-sm);
+    background: transparent;
+    -webkit-appearance: none;
+    appearance: none;
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--ink-2);
+    cursor: pointer;
+    transition: border-color 0.15s linear, color 0.15s linear;
+  }
+  .clear-btn:hover { border-color: var(--red-line); color: var(--red); }
+  .clear-btn:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+
+  /* ============ 页脚 ============ */
+  .foot {
+    padding: 6px 4px 0;
+    font-size: 11.5px;
+    line-height: 1.72;
+    color: #8b8f83;
+  }
+  .foot p { margin: 0; }
+  .foot p + p { margin-top: 7px; }
+  .foot .homescreen { color: #a0a397; }
+
+  /* ============ 响应式 / 无障碍 ============ */
+  @media (min-width: 560px) {
+    :root { --pad: 22px; }
+    .lede { font-size: 14px; }
+    .metrics { grid-template-columns: repeat(4, 1fr); }
+    .metric.is-wide { grid-column: 1 / -1; }
+    .fields { grid-template-columns: 1fr 1fr; }
+  }
+
+  @media (max-width: 359px) {
+    .sum-k { font-size: 10px; }
+    .sum-v { font-size: 15.5px; }
+    .badge { margin-left: 0; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+    .bar > i, .day-fill { transition: none !important; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="masthead">
+    <span class="kicker">Sugar · 25g</span>
+    <h1>饮料含糖量计算器</h1>
+    <p class="lede">选择数据来源，填入饮料容量和营养成分表里的数值，按整瓶实时估算糖摄入量，并与每日建议上限 25g 对比。</p>
+  </header>
+
+  <!-- 输入 -->
+  <section class="card" aria-labelledby="inputTitle">
+    <div class="card-head">
+      <h2 class="card-title" id="inputTitle">填写饮料信息</h2>
+      <span class="card-note">边输边算</span>
+    </div>
+
+    <div class="field">
+      <span class="field-label" id="modeLabel">计算模式</span>
+      <div class="seg" role="group" aria-labelledby="modeLabel" id="modeSeg">
+        <button type="button" class="seg-btn" data-mode="A" aria-pressed="true">按每 100ml</button>
+        <button type="button" class="seg-btn" data-mode="B" aria-pressed="false">按每份</button>
+      </div>
+    </div>
+
+    <div class="field">
+      <span class="field-label" id="sourceLabel">数据来源</span>
+      <div class="seg" role="group" aria-labelledby="sourceLabel" id="sourceSeg">
+        <button type="button" class="seg-btn" data-source="sugar" aria-pressed="true">含糖量</button>
+        <button type="button" class="seg-btn" data-source="carbs" aria-pressed="false">碳水化合物含量</button>
+      </div>
+    </div>
+
+    <div class="fields">
+      <div class="field">
+        <label for="volume">饮料总容量（ml）</label>
+        <div class="input-wrap">
+          <input id="volume" type="number" inputmode="decimal" step="any" min="0" placeholder="例如 330" autocomplete="off" enterkeyhint="done">
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="content" id="contentLabel">每 100ml 含糖量（g）</label>
+        <div class="input-wrap">
+          <input id="content" type="number" inputmode="decimal" step="any" min="0" placeholder="例如 10.6" autocomplete="off" enterkeyhint="done" aria-describedby="carbsHint">
+        </div>
+        <p class="hint" id="carbsHint" hidden>饮料中的碳水化合物主要以糖的形式存在，用碳水化合物估算糖含量可能略高于实际糖含量，仅供日常参考。</p>
+      </div>
+
+      <div class="field" id="servingField" hidden>
+        <label for="serving">每份容量（ml）</label>
+        <div class="input-wrap">
+          <input id="serving" type="number" inputmode="decimal" step="any" min="0" placeholder="例如 250" autocomplete="off" enterkeyhint="done">
+        </div>
+      </div>
+    </div>
+
+    <p class="calc-msg" id="calcMsg" role="status" aria-live="polite">填好数值后点「开始计算」查看结果。</p>
+
+    <button type="button" class="calc-btn" id="calcBtn">
+      开始计算
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>
+    </button>
+
+    <details class="adv">
+      <summary>
+        高级选项
+        <span>每块方糖克数</span>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+      </summary>
+      <div class="adv-body">
+        <div class="field">
+          <label for="cube">每块方糖重量（g）</label>
+          <div class="input-wrap">
+            <input id="cube" type="number" inputmode="decimal" step="any" min="0" value="4.5" autocomplete="off">
+          </div>
+          <p class="hint-soft">默认 4.5g，按手边方糖的规格调整即可。</p>
+        </div>
+      </div>
+    </details>
+  </section>
+
+  <!-- 结果 -->
+  <section class="card result is-idle" id="resultCard" aria-labelledby="resultTitle">
+    <div class="card-head">
+      <h2 class="card-title" id="resultTitle">整瓶糖量</h2>
+      <span class="src-token" id="sourceToken" hidden>按含糖量计算</span>
+    </div>
+
+    <div class="total-row">
+      <span class="big" id="totalSugar">—</span>
+      <span class="big-unit">g</span>
+      <span class="badge" id="gradeBadge" data-grade="A" hidden>
+        <span class="badge-k">等级</span><b id="gradeLetter">A</b><span id="gradeText">· 低</span>
+      </span>
+    </div>
+
+    <p class="status" id="statusPill">
+      <span class="dot" aria-hidden="true"></span>
+      <span id="statusText">等待输入</span>
+    </p>
+
+    <p class="idle-note" id="idleNote">等待输入数据…</p>
+
+    <div class="metrics">
+      <div class="metric">
+        <div class="metric-k">方糖</div>
+        <div class="metric-v"><span id="cubeOut">—</span><small>块</small></div>
+      </div>
+      <div class="metric">
+        <div class="metric-k">每 100ml 糖量</div>
+        <div class="metric-v"><span id="per100Out">—</span><small>g</small></div>
+      </div>
+      <div class="metric">
+        <div class="metric-k">热量</div>
+        <div class="metric-v"><span id="kcalOut">—</span><small>kcal</small></div>
+      </div>
+      <div class="metric">
+        <div class="metric-k">每日建议占比</div>
+        <div class="metric-v" id="pctWrap"><span id="pctOut">—</span><small>%</small></div>
+      </div>
+      <div class="metric is-wide">
+        <div class="bar-meta">
+          <span>每日上限 25g</span>
+          <span class="bar-over" id="barOver" hidden>超出 10.0 g</span>
+        </div>
+        <div class="bar" role="img" id="ratioBar" aria-label="整瓶糖量占每日建议上限 25g 的比例">
+          <i id="pctBar"></i>
+        </div>
+      </div>
+    </div>
+
+    <!-- 超限 / 接近 / 正常提示，跟着结果卡一起走 -->
+    <div class="tip is-idle" id="tip" role="status" aria-live="polite">
+      <p id="tipMain">结果只按整瓶容量计算，方糖与热量均为估算值。</p>
+      <p class="tip-extra" id="tipExtra" hidden>当前结果按碳水化合物含量估算，可能略高于实际糖含量。</p>
+    </div>
+  </section>
+
+  <!-- 动作区：保存按钮紧贴结果 -->
+  <div class="action">
+    <button type="button" class="save-btn" id="saveBtn" disabled>保存本瓶结果</button>
+    <p class="flash" id="flash" role="status" aria-live="polite"></p>
+  </div>
+
+  <!-- 统计：今日累计 + 最近 7 天，合并为一个模块 -->
+  <section class="card stats" aria-labelledby="statsTitle">
+    <div class="card-head">
+      <h2 class="card-title" id="statsTitle">统计</h2>
+      <span class="card-note">按本地日期</span>
+    </div>
+
+    <div class="today" id="todayCard">
+      <span class="today-label" id="todayTitle">今日累计</span>
+      <div class="today-top">
+        <div class="today-value">
+          <b id="todayTotal">0.0</b><small>g</small>
+          <span class="today-limit">/ 25 g</span>
+        </div>
+        <span class="today-delta" id="todayDelta">剩余 25.0 g</span>
+      </div>
+
+      <div class="bar" role="img" aria-label="今日累计占每日建议上限 25g 的比例">
+        <i id="todayBar"></i>
+      </div>
+
+      <p class="today-warn" id="todayWarn">今日累计已超过每日建议上限 25g，超出 <b id="todayOver">0.0</b> g</p>
+      <p class="today-preview">若保存本瓶，今日累计将为 <b id="todayPreview">—</b> g</p>
+      <p class="today-empty" id="todayEmpty">今日还没有保存记录</p>
+    </div>
+
+    <div class="stats-split" role="presentation"></div>
+
+    <h3 class="stats-sub" id="sumTitle">最近 7 天小结</h3>
+
+    <div class="sum-grid">
+      <div class="sum-cell">
+        <div class="sum-k">总瓶数</div>
+        <div class="sum-v"><span id="sumBottles">0</span><small>瓶</small></div>
+      </div>
+      <div class="sum-cell">
+        <div class="sum-k">总糖量</div>
+        <div class="sum-v"><span id="sumSugar">0.0</span><small>g</small></div>
+      </div>
+      <div class="sum-cell">
+        <div class="sum-k">日均</div>
+        <div class="sum-v"><span id="sumAvg">0.0</span><small>g</small></div>
+      </div>
+      <div class="sum-cell">
+        <div class="sum-k">超标</div>
+        <div class="sum-v" id="sumOverWrap"><span id="sumOver">0</span><small>次</small></div>
+      </div>
+    </div>
+
+    <div class="days" id="daysChart"></div>
+    <p class="empty" id="sumEmpty" hidden>最近 7 天暂无记录。保存本瓶结果后，这里会出现每天的糖量对比。</p>
+  </section>
+
+  <!-- 历史记录 -->
+  <section class="card" aria-labelledby="histTitle">
+    <div class="card-head">
+      <h2 class="card-title" id="histTitle">历史记录</h2>
+      <span class="card-note" id="histCount">0 / 10 条</span>
+    </div>
+
+    <ul class="rec-list" id="historyList"></ul>
+    <p class="empty" id="historyEmpty">还没有记录。算完一瓶后点上面的“保存本瓶结果”，今日累计和 7 天小结就会开始统计。</p>
+
+    <div class="history-foot">
+      <span class="retention">历史记录仅保留最近 7 天，过期自动删除。</span>
+      <button type="button" class="clear-btn" id="clearBtn">清空全部</button>
+    </div>
+  </section>
+
+  <footer class="foot">
+    <p>结果根据你输入的含糖量或碳水化合物含量估算。饮料中的碳水化合物主要以糖的形式存在，选择碳水化合物时结果可能略高于实际糖含量，仅供日常参考，不能替代专业营养建议。</p>
+    <p>每日建议糖摄入上限按 25g 计算（参考膳食指南理想值）。</p>
+    <p class="homescreen">可通过浏览器菜单将本页添加到主屏幕。</p>
+  </footer>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ==================================================================
+     常量
+  ================================================================== */
+  const DAILY_LIMIT = 25;            // 每日建议糖摄入上限（固定 25g）
+  const KCAL_PER_GRAM = 4;           // 每克糖约 4 kcal
+  const DEFAULT_CUBE_GRAM = 4.5;     // 默认每块方糖克数
+  const RETENTION_MS = 7 * 24 * 60 * 60 * 1000; // 记录保留 7 天
+  const MAX_RECORDS = 10;            // 最多保留 10 条
+  const STORE_KEY = 'drink-sugar-calculator.records.v1';
+  const GRADE_TEXT = { A: '低', B: '较低', C: '中等', D: '偏高', E: '超标' };
+
+  /* ==================================================================
+     DOM
+  ================================================================== */
+  const $ = function (id) { return document.getElementById(id); };
+
+  const el = {
+    modeSeg: $('modeSeg'),
+    sourceSeg: $('sourceSeg'),
+    volume: $('volume'),
+    content: $('content'),
+    contentLabel: $('contentLabel'),
+    serving: $('serving'),
+    servingField: $('servingField'),
+    cube: $('cube'),
+    carbsHint: $('carbsHint'),
+    calcBtn: $('calcBtn'),
+    calcMsg: $('calcMsg'),
+    idleNote: $('idleNote'),
+
+    resultCard: $('resultCard'),
+    totalSugar: $('totalSugar'),
+    gradeBadge: $('gradeBadge'),
+    gradeLetter: $('gradeLetter'),
+    gradeText: $('gradeText'),
+    sourceToken: $('sourceToken'),
+    statusPill: $('statusPill'),
+    statusText: $('statusText'),
+    cubeOut: $('cubeOut'),
+    per100Out: $('per100Out'),
+    kcalOut: $('kcalOut'),
+    pctOut: $('pctOut'),
+    pctWrap: $('pctWrap'),
+    pctBar: $('pctBar'),
+    ratioBar: $('ratioBar'),
+    barOver: $('barOver'),
+
+    tip: $('tip'),
+    tipMain: $('tipMain'),
+    tipExtra: $('tipExtra'),
+
+    todayCard: $('todayCard'),
+    todayTotal: $('todayTotal'),
+    todayDelta: $('todayDelta'),
+    todayBar: $('todayBar'),
+    todayWarn: $('todayWarn'),
+    todayOver: $('todayOver'),
+    todayPreview: $('todayPreview'),
+    todayEmpty: $('todayEmpty'),
+
+    sumBottles: $('sumBottles'),
+    sumSugar: $('sumSugar'),
+    sumAvg: $('sumAvg'),
+    sumOver: $('sumOver'),
+    sumOverWrap: $('sumOverWrap'),
+    daysChart: $('daysChart'),
+    sumEmpty: $('sumEmpty'),
+
+    saveBtn: $('saveBtn'),
+    clearBtn: $('clearBtn'),
+    flash: $('flash'),
+    historyList: $('historyList'),
+    historyEmpty: $('historyEmpty'),
+    histCount: $('histCount')
+  };
+
+  /* ==================================================================
+     状态
+  ================================================================== */
+  const state = {
+    mode: 'A',        // A = 按每 100ml，B = 按每份
+    source: 'sugar',  // sugar = 含糖量，carbs = 碳水化合物含量
+    touched: false,   // 用户是否已经动过输入，决定提示是「引导」还是「报错」
+    current: { ok: false }
+  };
+
+  /* ==================================================================
+     小工具
+  ================================================================== */
+  function readNumber(input) {
+    if (!input) return null;
+    const raw = String(input.value).trim();
+    if (raw === '') return null;
+    const n = Number(raw);
+    return Number.isFinite(n) ? n : null;   // 挡住 NaN / Infinity
+  }
+
+  function fmt1(n) {
+    if (!Number.isFinite(n)) return '—';
+    return (Math.round(n * 10) / 10).toFixed(1);
+  }
+
+  /** 容量一类数值：整数就不带小数点 */
+  function fmtQty(n) {
+    if (!Number.isFinite(n)) return '—';
+    const r = Math.round(n * 10) / 10;
+    return Number.isInteger(r) ? String(r) : r.toFixed(1);
+  }
+
+  function clampPercent(p) {
+    if (!Number.isFinite(p)) return 0;
+    return Math.max(0, Math.min(100, p));
+  }
+
+  function pad2(n) { return n < 10 ? '0' + n : String(n); }
+
+  function formatDateTime(ts) {
+    const d = new Date(ts);
+    return (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+  }
+
+  function dayKey(ts) {
+    const d = new Date(ts);
+    return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+  }
+
+  function isSameLocalDay(ts, ref) {
+    return dayKey(ts) === dayKey(ref.getTime());
+  }
+
+  /* ==================================================================
+     计算核心
+  ================================================================== */
+  /**
+   * 根据当前模式与数据来源计算整瓶指标。
+   * 模式 A：输入每 100ml 含量；模式 B：输入每份含量 + 每份容量。
+   */
+  function compute() {
+    const volume = readNumber(el.volume);
+    const content = readNumber(el.content);
+    const serving = state.mode === 'B' ? readNumber(el.serving) : null;
+
+    if (volume === null) {
+      return { ok: false, message: '请输入饮料总容量，例如 330。' };
+    }
+    if (content === null) {
+      return { ok: false, message: '请输入营养成分表里的含量数值。' };
+    }
+    if (state.mode === 'B' && serving === null) {
+      return { ok: false, message: '请输入每份容量，例如 250。' };
+    }
+    if (volume <= 0 || content <= 0 || (state.mode === 'B' && serving <= 0)) {
+      return { ok: false, message: '容量与含量都需要是大于 0 的数字。' };
+    }
+
+    let per100;
+    let total;
+    if (state.mode === 'A') {
+      per100 = content;                        // 每 100ml 含量
+      total = content / 100 * volume;          // 整瓶糖量
+    } else {
+      per100 = content / serving * 100;        // 每 100ml 含量
+      total = content / serving * volume;      // 整瓶糖量
+    }
+
+    const cubeGram = readNumber(el.cube);
+    const cubeSize = (cubeGram !== null && cubeGram > 0) ? cubeGram : null;
+
+    return {
+      ok: true,
+      volume: volume,
+      content: content,
+      serving: state.mode === 'B' ? serving : null,
+      per100: per100,
+      total: total,
+      cubes: cubeSize ? total / cubeSize : null,
+      kcal: total * KCAL_PER_GRAM,
+      percent: total / DAILY_LIMIT * 100,
+      over: total > DAILY_LIMIT
+    };
+  }
+
+  /** 按占每日上限的比例给出等级 */
+  function gradeOf(percent) {
+    if (percent <= 25) return 'A';
+    if (percent <= 50) return 'B';
+    if (percent <= 80) return 'C';
+    if (percent <= 100) return 'D';
+    return 'E';
+  }
+
+  function statusOf(percent) {
+    if (percent > 100) return 'over';
+    if (percent >= 80) return 'near';
+    return 'low';
+  }
+
+  function contentLabelText() {
+    const head = state.mode === 'A' ? '每 100ml ' : '每份';
+    const tail = state.source === 'sugar' ? '含糖量' : '碳水化合物含量';
+    return head + tail + '（g）';
+  }
+
+  /* ==================================================================
+     渲染：结果
+  ================================================================== */
+  function render() {
+    const r = compute();
+    state.current = r;
+
+    const ok = r.ok;
+    const percent = ok ? r.percent : 0;
+    const status = ok ? statusOf(percent) : 'idle';
+    const grade = ok ? gradeOf(percent) : null;
+    const isOver = status === 'over';
+
+    // ---- 结果卡片 ----
+    el.resultCard.classList.toggle('is-idle', !ok);
+    el.resultCard.classList.toggle('is-over', isOver);
+
+    el.totalSugar.textContent = ok ? fmt1(r.total) : '—';
+    el.cubeOut.textContent = (ok && r.cubes !== null) ? fmt1(r.cubes) : '—';
+    el.per100Out.textContent = ok ? fmt1(r.per100) : '—';
+    el.kcalOut.textContent = ok ? fmt1(r.kcal) : '—';
+    el.pctOut.textContent = ok ? fmt1(percent) : '—';
+    el.pctWrap.classList.toggle('is-over', isOver);
+
+    // 等级徽章
+    if (ok) {
+      el.gradeBadge.hidden = false;
+      el.gradeBadge.dataset.grade = grade;
+      el.gradeLetter.textContent = grade;
+      el.gradeText.textContent = '· ' + GRADE_TEXT[grade];
+      el.gradeBadge.setAttribute('aria-label', '糖量健康等级 ' + grade + '，' + GRADE_TEXT[grade]);
+    } else {
+      el.gradeBadge.hidden = true;
+      el.gradeBadge.removeAttribute('aria-label');
+    }
+
+    // 数据来源小标签
+    el.sourceToken.hidden = !ok;
+    el.sourceToken.textContent = state.source === 'carbs' ? '按碳水化合物估算' : '按含糖量计算';
+
+    // 对比状态文案
+    el.statusPill.classList.remove('is-near', 'is-over');
+    if (!ok) {
+      el.statusText.textContent = '等待输入';
+    } else if (isOver) {
+      el.statusPill.classList.add('is-over');
+      el.statusText.textContent = '已超过每日建议糖摄入上限 25g';
+    } else if (status === 'near') {
+      el.statusPill.classList.add('is-near');
+      el.statusText.textContent = '接近每日建议糖摄入上限 25g';
+    } else {
+      el.statusText.textContent = '本瓶糖量未超过每日建议上限 25g';
+    }
+
+    // 占比进度条
+    el.pctBar.style.width = clampPercent(percent) + '%';
+    el.pctBar.classList.toggle('is-near', status === 'near');
+    el.pctBar.classList.toggle('is-over', isOver);
+
+    // 超出量
+    if (isOver) {
+      el.barOver.hidden = false;
+      el.barOver.textContent = '超出 ' + fmt1(r.total - DAILY_LIMIT) + ' g';
+    } else {
+      el.barOver.hidden = true;
+    }
+
+    // ---- 动作区：没有合法结果就不能保存 ----
+    el.saveBtn.disabled = !ok;
+
+    // ---- 输入区状态（错误就近提示，不悬空）----
+    if (!ok && state.touched) {
+      el.calcMsg.textContent = r.message || '填好数值后再点「开始计算」。';
+      el.calcMsg.classList.add('is-error');
+      el.calcMsg.setAttribute('data-input', state.mode === 'B' && /每份容量/.test(r.message || '') ? 'serving' : (/含量/.test(r.message || '') ? 'content' : 'volume'));
+    } else if (!ok) {
+      el.calcMsg.textContent = '填好数值后点「开始计算」查看结果。';
+      el.calcMsg.classList.remove('is-error');
+      el.calcMsg.removeAttribute('data-input');
+    } else {
+      el.calcMsg.textContent = '整瓶 ' + fmtQty(r.volume) + ' ml · 改数字自动更新';
+      el.calcMsg.classList.remove('is-error');
+      el.calcMsg.removeAttribute('data-input');
+    }
+
+    // ---- 提示区 ----
+    el.tip.classList.remove('is-near', 'is-over', 'is-idle');
+    if (!ok) {
+      el.tip.classList.add('is-idle');
+      el.tipMain.textContent = '结果只按整瓶容量计算，方糖与热量均为估算值。';
+    } else if (isOver) {
+      el.tip.classList.add('is-over');
+      el.tipMain.textContent = '建议分次饮用，或换成低糖款。';
+    } else if (status === 'near') {
+      el.tip.classList.add('is-near');
+      el.tipMain.textContent = '余量不多了，下一瓶可以选无糖或低糖款。';
+    } else {
+      el.tipMain.textContent = '本瓶糖摄入相对较低，可以放心。';
+    }
+    el.tipExtra.hidden = state.source !== 'carbs';
+
+    // 联动其它卡片
+    renderToday(ok ? r.total : null);
+    renderSummary();
+    renderHistoryList();
+  }
+
+  /* ==================================================================
+     渲染：今日累计
+  ================================================================== */
+  function renderToday(previewTotal) {
+    const records = getRecords();                 // 内部已做 7 天清理
+    const now = new Date();
+    const todayRecords = records.filter(function (r) { return isSameLocalDay(r.timestamp, now); });
+    const total = todayRecords.reduce(function (sum, r) { return sum + r.totalSugar; }, 0);
+    const percent = total / DAILY_LIMIT * 100;
+    const isOver = total > DAILY_LIMIT;
+    const remaining = DAILY_LIMIT - total;
+
+    el.todayCard.classList.toggle('is-over', isOver);
+
+    el.todayTotal.textContent = fmt1(total);
+    el.todayBar.style.width = clampPercent(percent) + '%';
+    el.todayBar.classList.toggle('is-near', !isOver && percent >= 80);
+    el.todayBar.classList.toggle('is-over', isOver);
+
+    if (isOver) {
+      el.todayDelta.textContent = '超出 ' + fmt1(-remaining) + ' g';
+      el.todayWarn.hidden = false;
+      el.todayOver.textContent = fmt1(-remaining);
+    } else {
+      el.todayDelta.textContent = '剩余 ' + fmt1(remaining) + ' g';
+      el.todayWarn.hidden = true;
+    }
+
+    el.todayEmpty.hidden = todayRecords.length > 0;
+
+    el.todayPreview.textContent = (typeof previewTotal === 'number')
+      ? fmt1(total + previewTotal)
+      : '—';
+  }
+
+  /* ==================================================================
+     渲染：最近 7 天小结
+  ================================================================== */
+  function renderSummary() {
+    const records = getRecords();
+    const cutoff = Date.now() - RETENTION_MS;
+    const recent = records.filter(function (r) { return r.timestamp >= cutoff; });
+
+    const bottles = recent.length;
+    const totalSugar = recent.reduce(function (s, r) { return s + r.totalSugar; }, 0);
+    const avg = totalSugar / 7;
+    const overCount = recent.filter(function (r) { return r.totalSugar > DAILY_LIMIT; }).length;
+
+    el.sumBottles.textContent = String(bottles);
+    el.sumSugar.textContent = fmt1(totalSugar);
+    el.sumAvg.textContent = fmt1(avg);
+    el.sumOver.textContent = String(overCount);
+    el.sumOverWrap.classList.toggle('is-over', overCount > 0);
+
+    // 按本地日期分 7 个桶（今天往前 6 天）
+    const base = new Date();
+    const buckets = [];
+    for (let i = 6; i >= 0; i--) {
+      const startDate = new Date(base.getFullYear(), base.getMonth(), base.getDate() - i);
+      const endDate = new Date(base.getFullYear(), base.getMonth(), base.getDate() - i + 1);
+      const start = startDate.getTime();
+      const end = endDate.getTime();
+      const sum = recent
+        .filter(function (r) { return r.timestamp >= start && r.timestamp < end; })
+        .reduce(function (s, r) { return s + r.totalSugar; }, 0);
+      buckets.push({
+        label: i === 0 ? '今天' : (startDate.getMonth() + 1) + '/' + startDate.getDate(),
+        sum: sum
+      });
+    }
+
+    const maxValue = Math.max(DAILY_LIMIT, buckets.reduce(function (m, b) { return Math.max(m, b.sum); }, 0));
+
+    el.daysChart.innerHTML = '';
+    buckets.forEach(function (b) {
+      const row = document.createElement('div');
+      row.className = 'day-row';
+
+      const label = document.createElement('span');
+      label.textContent = b.label;
+
+      const track = document.createElement('span');
+      track.className = 'day-track';
+      const fill = document.createElement('span');
+      fill.className = 'day-fill' + (b.sum > DAILY_LIMIT ? ' is-over' : '');
+      fill.style.width = (b.sum > 0 ? Math.max(2, b.sum / maxValue * 100) : 0) + '%';
+      track.appendChild(fill);
+
+      const val = document.createElement('span');
+      val.className = 'day-val' + (b.sum > DAILY_LIMIT ? ' is-over' : '');
+      val.textContent = b.sum > 0 ? fmt1(b.sum) + ' g' : '—';
+
+      row.appendChild(label);
+      row.appendChild(track);
+      row.appendChild(val);
+      el.daysChart.appendChild(row);
+    });
+
+    el.sumEmpty.hidden = bottles > 0;
+    el.daysChart.hidden = bottles === 0;
+  }
+
+  /* ==================================================================
+     localStorage
+  ================================================================== */
+  function isValidRecord(r) {
+    return !!r && typeof r === 'object'
+      && typeof r.timestamp === 'number' && Number.isFinite(r.timestamp) && r.timestamp > 0
+      && typeof r.totalSugar === 'number' && Number.isFinite(r.totalSugar);
+  }
+
+  /** 读取原始记录，任何异常都退化为空数组 */
+  function loadRecords() {
+    try {
+      const raw = window.localStorage.getItem(STORE_KEY);
+      if (!raw) return [];
+      const data = JSON.parse(raw);
+      if (!Array.isArray(data)) return [];
+      return data.filter(isValidRecord);
+    } catch (err) {
+      return [];
+    }
+  }
+
+  function persist(records) {
+    try {
+      window.localStorage.setItem(STORE_KEY, JSON.stringify(records));
+    } catch (err) {
+      /* 隐私模式或容量不足时静默失败，不影响计算 */
+    }
+  }
+
+  /** 滚动清理：超过 7 天删除，最多保留最新 10 条 */
+  function prune(records) {
+    const now = Date.now();
+    const kept = records
+      .filter(function (r) { return now - r.timestamp <= RETENTION_MS; })
+      .sort(function (a, b) { return b.timestamp - a.timestamp; })
+      .slice(0, MAX_RECORDS);
+    return kept;
+  }
+
+  /** 取记录：每次都先清理，清理结果发生变化时落盘 */
+  function getRecords() {
+    const raw = loadRecords();
+    const cleaned = prune(raw);
+    if (cleaned.length !== raw.length) persist(cleaned);
+    return cleaned;
+  }
+
+  /* ==================================================================
+     渲染：历史记录
+  ================================================================== */
+  function renderHistoryList() {
+    const records = getRecords();   // 渲染前再次清理
+    el.histCount.textContent = records.length + ' / ' + MAX_RECORDS + ' 条';
+    el.historyEmpty.hidden = records.length > 0;
+    el.historyList.innerHTML = '';
+
+    records.forEach(function (r) {
+      const isOver = r.totalSugar > DAILY_LIMIT;
+      const li = document.createElement('li');
+      li.className = 'rec' + (isOver ? ' is-over' : '');
+      li.dataset.id = r.id;
+
+      const head = document.createElement('div');
+      head.className = 'rec-head';
+      const time = document.createElement('span');
+      time.className = 'rec-time';
+      time.textContent = r.savedAt || formatDateTime(r.timestamp);
+      const tag = document.createElement('span');
+      tag.className = 'tag' + (r.dataSource === 'carbs' ? ' is-carbs' : '');
+      tag.textContent = r.dataSource === 'carbs' ? '碳水化合物' : '含糖量';
+      head.appendChild(time);
+      head.appendChild(tag);
+
+      const main = document.createElement('div');
+      main.className = 'rec-main';
+      const sugar = document.createElement('span');
+      sugar.className = 'rec-sugar';
+      sugar.innerHTML = fmt1(r.totalSugar) + '<small>g</small>';
+      const meta = document.createElement('span');
+      meta.className = 'rec-meta';
+      const modeText = r.mode === 'B' ? '按每份' : '按每 100ml';
+      meta.textContent = fmtQty(r.volume) + ' ml · ' + modeText
+        + ' · 方糖 ' + fmt1(r.cubes) + ' 块 · 占比 ' + fmt1(r.percent) + '%';
+      main.appendChild(sugar);
+      main.appendChild(meta);
+
+      const flag = document.createElement('div');
+      flag.className = 'rec-flag' + (isOver ? '' : ' is-ok');
+      flag.textContent = isOver
+        ? '超出 ' + fmt1(r.totalSugar - DAILY_LIMIT) + ' g'
+        : '未超过每日建议上限 25g';
+
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'del-btn';
+      del.dataset.del = r.id;
+      del.setAttribute('aria-label', '删除 ' + (r.savedAt || formatDateTime(r.timestamp)) + ' 的记录');
+      del.textContent = '删除';
+
+      li.appendChild(head);
+      li.appendChild(main);
+      li.appendChild(flag);
+      li.appendChild(del);
+      el.historyList.appendChild(li);
+    });
+  }
+
+  /* ==================================================================
+     事件：保存 / 删除 / 清空
+  ================================================================== */
+  let flashTimer = null;
+
+  function flash(message, warn) {
+    el.flash.textContent = message;
+    el.flash.classList.toggle('is-warn', !!warn);
+    if (flashTimer) window.clearTimeout(flashTimer);
+    flashTimer = window.setTimeout(function () {
+      el.flash.textContent = '';
+      el.flash.classList.remove('is-warn');
+    }, 4500);
+  }
+
+  function saveRecord() {
+    const records = getRecords();          // 保存前先清理过期记录
+    const r = compute();
+    if (!r.ok) {
+      flash(r.message || '请先把容量和含量填完整。', true);
+      return;
+    }
+
+    const now = new Date();
+    const record = {
+      id: 'r' + now.getTime() + '-' + Math.random().toString(36).slice(2, 7),
+      timestamp: now.getTime(),
+      savedAt: formatDateTime(now.getTime()),
+      dataSource: state.source,
+      mode: state.mode,
+      volume: r.volume,
+      content: r.content,
+      servingVolume: r.serving,
+      per100: r.per100,
+      totalSugar: r.total,
+      cubes: r.cubes === null ? 0 : r.cubes,
+      kcal: r.kcal,
+      limit: DAILY_LIMIT,
+      percent: r.percent,
+      over: r.over
+    };
+
+    records.unshift(record);
+    persist(records.slice(0, MAX_RECORDS));
+
+    flash('已保存：整瓶 ' + fmt1(r.total) + ' g（今日累计已更新）', false);
+    render();
+  }
+
+  function deleteRecord(id) {
+    const records = getRecords().filter(function (r) { return r.id !== id; });
+    persist(records);
+    flash('已删除这条记录。', false);
+    render();
+  }
+
+  function clearAll() {
+    if (!window.confirm('清空全部历史记录？删除后无法恢复。')) return;
+    persist([]);
+    flash('历史记录已清空。', false);
+    render();
+  }
+
+  /* ==================================================================
+     事件绑定
+  ================================================================== */
+  function applyMode(mode) {
+    state.mode = mode;
+    Array.prototype.forEach.call(el.modeSeg.querySelectorAll('.seg-btn'), function (btn) {
+      btn.setAttribute('aria-pressed', btn.dataset.mode === mode ? 'true' : 'false');
+    });
+    el.servingField.hidden = mode !== 'B';   // 模式 A 不需要每份容量
+    el.contentLabel.textContent = contentLabelText();
+    render();
+  }
+
+  function applySource(source) {
+    state.source = source;
+    Array.prototype.forEach.call(el.sourceSeg.querySelectorAll('.seg-btn'), function (btn) {
+      btn.setAttribute('aria-pressed', btn.dataset.source === source ? 'true' : 'false');
+    });
+    el.contentLabel.textContent = contentLabelText();
+    el.carbsHint.hidden = source !== 'carbs'; // 数值保留，只重新计算
+    render();
+  }
+
+  el.modeSeg.addEventListener('click', function (e) {
+    const btn = e.target.closest('.seg-btn');
+    if (!btn) return;
+    applyMode(btn.dataset.mode);
+  });
+
+  el.sourceSeg.addEventListener('click', function (e) {
+    const btn = e.target.closest('.seg-btn');
+    if (!btn) return;
+    applySource(btn.dataset.source);
+  });
+
+  ['volume', 'content', 'serving', 'cube'].forEach(function (key) {
+    el[key].addEventListener('input', function () {
+      state.touched = true;
+      render();
+    });
+    el[key].addEventListener('change', function () {
+      state.touched = true;
+      render();
+    });
+    // 手机键盘的「完成 / 前往」键等同于点计算
+    el[key].addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        el[key].blur();
+        runCalc();
+      }
+    });
+  });
+
+  /* 开始计算：数值本来就实时算，按钮负责「收起键盘 + 把结果送到眼前」 */
+  function runCalc() {
+    // 手机软键盘不收起会挡住结果，先让当前输入框失焦
+    if (document.activeElement && typeof document.activeElement.blur === 'function') {
+      document.activeElement.blur();
+    }
+
+    state.touched = true;
+    render();
+
+    const r = state.current;
+    if (!r || !r.ok) {
+      // 有错就定位到出问题的那个输入框
+      const target = el.calcMsg.getAttribute('data-input');
+      const node = target ? el[target] : el.volume;
+      if (node) {
+        node.focus({ preventScroll: true });
+        node.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }
+      return;
+    }
+
+    el.resultCard.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    el.resultCard.classList.remove('is-flash');
+    // 强制回流，保证连续点击也能重放动画
+    void el.resultCard.offsetWidth;
+    el.resultCard.classList.add('is-flash');
+  }
+
+  el.calcBtn.addEventListener('click', runCalc);
+
+  el.resultCard.addEventListener('animationend', function () {
+    el.resultCard.classList.remove('is-flash');
+  });
+
+  el.saveBtn.addEventListener('click', saveRecord);
+
+  el.historyList.addEventListener('click', function (e) {
+    const btn = e.target.closest('[data-del]');
+    if (!btn) return;
+    deleteRecord(btn.dataset.del);
+  });
+
+  el.clearBtn.addEventListener('click', clearAll);
+
+  /* ==================================================================
+     初始化
+  ================================================================== */
+  function init() {
+    // 默认：按每 100ml + 含糖量
+    state.mode = 'A';
+    state.source = 'sugar';
+    el.contentLabel.textContent = contentLabelText();
+    el.carbsHint.hidden = true;
+    el.servingField.hidden = true;
+    if (!el.cube.value) el.cube.value = String(DEFAULT_CUBE_GRAM);
+
+    getRecords();   // 页面加载时先清理一次过期记录
+    render();
+  }
+
+  init();
+
+  // 每隔 1 小时检查一次过期记录，并刷新依赖记录的区域
+  window.setInterval(function () {
+    try {
+      getRecords();
+      renderToday(state.current && state.current.ok ? state.current.total : null);
+      renderSummary();
+      renderHistoryList();
+    } catch (err) {
+      /* 定时任务失败不影响页面 */
+    }
+  }, 60 * 60 * 1000);
+
+  /* ==================================================================
+     Service Worker（仅 http/https，失败静默）
+  ================================================================== */
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.protocol === 'http:')) {
+    window.addEventListener('load', function () {
+      try {
+        navigator.serviceWorker.register('sw.js').catch(function () { /* 静默 */ });
+      } catch (err) {
+        /* 静默 */
+      }
+    });
+  }
+})();
+</script>
+</body>
+</html>
