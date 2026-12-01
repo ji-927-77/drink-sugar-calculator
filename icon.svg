@@ -2,7 +2,7 @@
   <title>饮料含糖量计算器</title>
 
   <!-- 底板（满幅纯色，maskable 模式下安全区内不会被裁切） -->
-  <rect width="512" height="512" rx="108" fill="#2f6f4e"/>
+  <rect width="512" height="512" rx="108" fill="#276248"/>
 
   <!-- 杯身 -->
   <path d="M158 152h196l-24 236c-1.6 15-12.6 26-27.6 26h-92.8c-15 0-26-11-27.6-26z" fill="#fdfbf2"/>

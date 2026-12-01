@@ -1,7 +1,7 @@
 /* 饮料含糖量计算器 - Service Worker
    仅缓存静态资源（页面 / 清单 / 图标），localStorage 数据由页面自己管理。 */
 
-const CACHE_NAME = 'drink-sugar-calculator-v1';
+const CACHE_NAME = 'drink-sugar-calculator-v2';
 
 // 预缓存清单：相对路径，便于部署到任意子目录
 const PRECACHE_URLS = [
